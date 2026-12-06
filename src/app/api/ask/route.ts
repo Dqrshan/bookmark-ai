@@ -3,9 +3,9 @@ import { askAI, CategorizedBookmark } from '@/lib/aiService';
 
 export async function POST(req: Request) {
     try {
-        const apiKey = process.env.NVIDIA_NIM_API_KEY;
+        const apiKey = process.env.AI_API_KEY || process.env.NVIDIA_NIM_API_KEY;
         if (!apiKey) {
-            return NextResponse.json({ error: 'NVIDIA_NIM_API_KEY is not configured.' }, { status: 500 });
+            return NextResponse.json({ error: 'The AI service is not configured.' }, { status: 500 });
         }
 
         const { query, bookmarks } = await req.json() as { query: string, bookmarks: CategorizedBookmark[] };
@@ -15,8 +15,8 @@ export async function POST(req: Request) {
 
         const result = await askAI(query, bookmarks, apiKey);
         return NextResponse.json({ relevantBookmarks: result });
-    } catch (error: any) {
+    } catch (error: unknown) {
         console.error('API Route Error:', error);
-        return NextResponse.json({ error: error.message || 'An unexpected error occurred.' }, { status: 500 });
+        return NextResponse.json({ error: error instanceof Error ? error.message : 'An unexpected error occurred.' }, { status: 500 });
     }
 }

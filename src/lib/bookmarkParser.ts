@@ -11,11 +11,12 @@ export function parseBookmarksHtml(htmlString: string): Bookmark[] {
   
   return links.map(link => {
     const addDateAttr = link.getAttribute('add_date');
-    const addDate = addDateAttr ? parseInt(addDateAttr, 10) * 1000 : Date.now(); // Netscape format uses seconds
+    const parsedDate = addDateAttr ? parseInt(addDateAttr, 10) * 1000 : Date.now();
+    const addDate = Number.isFinite(parsedDate) ? parsedDate : Date.now(); // Netscape format uses seconds
     
     return {
       title: link.textContent || 'Untitled',
-      url: link.href,
+      url: link.getAttribute('href') || '',
       addDate,
     };
   }).filter(bookmark => bookmark.url && bookmark.url.startsWith('http')); // basic filter

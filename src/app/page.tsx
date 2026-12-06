@@ -1,150 +1,67 @@
 "use client";
 
-import { useState, useEffect } from "react";
-import { FileUpload } from "@/components/FileUpload";
-import { Dashboard } from "@/components/Dashboard";
-import { AIAnalysisResult } from "@/lib/aiService";
-import { parseBookmarksHtml } from "@/lib/bookmarkParser";
-import { AlertCircle, Github, Star } from "lucide-react";
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { motion, AnimatePresence } from "framer-motion";
-import { ModeToggle } from "@/components/mode-toggle";
+import { useEffect, useState } from 'react';
+import { Bookmark, ArrowRight, FileUp, FolderOpen, Search, Sparkles } from 'lucide-react';
+import { Dashboard } from '@/components/Dashboard';
+import { ProcessingState } from '@/components/ProcessingState';
+import { AIAnalysisResult } from '@/lib/aiService';
+import { parseBookmarksHtml } from '@/lib/bookmarkParser';
+
+const STORAGE_KEY = 'bookmark-ai-library-v1';
 
 export default function Home() {
-  const [analysisResult, setAnalysisResult] = useState<AIAnalysisResult | null>(null);
-  const [isLoading, setIsLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [stars, setStars] = useState<number | null>(null);
+  const [library, setLibrary] = useState<AIAnalysisResult | null>(null);
+  const [ready, setReady] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [bookmarkCount, setBookmarkCount] = useState(0);
+  const [error, setError] = useState('');
+  const [dragging, setDragging] = useState(false);
 
   useEffect(() => {
-    fetch("https://api.github.com/repos/Dqrshan/bookmark-ai")
-      .then((res) => res.json())
-      .then((data) => {
-        if (typeof data.stargazers_count === "number") {
-          setStars(data.stargazers_count);
-        }
-      })
-      .catch((e) => console.error("Could not fetch stars", e));
+    try {
+      const stored = localStorage.getItem(STORAGE_KEY);
+      if (stored) {
+        const parsed = JSON.parse(stored);
+        if (Array.isArray(parsed.bookmarks) && parsed.bookmarks.every((b: unknown) => b && typeof b === 'object' && typeof (b as {url?: unknown}).url === 'string' && typeof (b as {category?: unknown}).category === 'string')) setLibrary(parsed);
+      }
+    } catch { /* Ignore an unreadable saved library. */ }
+    setReady(true);
   }, []);
 
-  const handleFileUpload = async (htmlString: string) => {
-    setIsLoading(true);
-    setError(null);
-    try {
-      const parsedBookmarks = parseBookmarksHtml(htmlString);
-
-      if (parsedBookmarks.length === 0) {
-        throw new Error("No bookmarks found in the uploaded file.");
-      }
-
-      const res = await fetch('/api/analyze', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ bookmarks: parsedBookmarks }),
-      });
-
-      if (!res.ok) {
-        const errorData = await res.json();
-        throw new Error(errorData.error || "Failed to analyze bookmarks.");
-      }
-
-      const data = await res.json();
-      setAnalysisResult(data);
-    } catch (err: any) {
-      console.error(err);
-      setError(err.message || "An unexpected error occurred.");
-    } finally {
-      setIsLoading(false);
-    }
+  const updateLibrary = (value: AIAnalysisResult | null) => {
+    setLibrary(value);
+    try { if (value) localStorage.setItem(STORAGE_KEY, JSON.stringify(value)); else localStorage.removeItem(STORAGE_KEY); }
+    catch { setError('Your browser could not save this library locally. Download your bookmarks before leaving.'); }
   };
 
-  if (analysisResult) {
-    return <Dashboard data={analysisResult} />;
-  }
+  const upload = async (file?: File) => {
+    if (!file) return;
+    if (!/\.html?$/i.test(file.name)) { setError('Choose a browser bookmarks file ending in .html or .htm.'); return; }
+    setLoading(true); setBookmarkCount(0); setError('');
+    try {
+      const bookmarks = parseBookmarksHtml(await file.text());
+      if (!bookmarks.length) throw new Error('No web bookmarks were found in this file.');
+      setBookmarkCount(bookmarks.length);
+      const response = await fetch('/api/analyze', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ bookmarks }) });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || 'Could not organize your bookmarks.');
+      updateLibrary(data);
+    } catch (err) { setError(err instanceof Error ? err.message : 'Something went wrong. Please try again.'); }
+    finally { setLoading(false); }
+  };
 
-  return (
-    <main className="relative min-h-screen bg-background flex flex-col items-center justify-center p-4 overflow-hidden selection:bg-primary/30">
+  if (!ready) return <main className="loading-screen">Opening your library…</main>;
+  if (library) return <Dashboard data={library} onChange={updateLibrary} onReset={() => updateLibrary(null)} storageError={error} />;
 
-      <div className="absolute top-4 right-4 z-50">
-        <ModeToggle />
-      </div>
-
-      {/* Background radial gradient decoration */}
-      <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[600px] h-[400px] bg-primary/20 blur-[120px] rounded-full pointer-events-none" />
-
-      {/* Hero Section */}
-      <motion.div
-        initial={{ opacity: 0, y: 30 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.8, ease: "easeOut" }}
-        className="relative z-10 w-full max-w-3xl flex flex-col items-center text-center space-y-8 mt-12 mb-8"
-      >
-        <motion.a
-          initial={{ opacity: 0, scale: 0.9 }}
-          animate={{ opacity: 1, scale: 1 }}
-          transition={{ delay: 0.3, duration: 0.5 }}
-          href="https://github.com/Dqrshan/bookmark-ai"
-          target="_blank"
-          rel="noopener noreferrer"
-          className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-muted/40 border border-white/5 hover:bg-muted/80 backdrop-blur-md transition-all group shadow-sm hover:shadow-primary/10"
-        >
-          <Github className="w-4 h-4 text-muted-foreground group-hover:text-foreground transition-colors" />
-          <span className="text-sm font-medium tracking-tight">Star on GitHub</span>
-          {stars !== null && (
-            <div className="flex items-center gap-1 pl-2 border-l border-white/10 text-muted-foreground">
-              <Star className="w-3.5 h-3.5 fill-current" />
-              <span className="text-xs font-semibold">{stars}</span>
-            </div>
-          )}
-        </motion.a>
-
-        <div className="space-y-4">
-          <motion.h1
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: 0.1, duration: 0.7 }}
-            className="text-5xl md:text-7xl font-extrabold tracking-tight text-transparent bg-clip-text bg-linear-to-br from-foreground via-foreground to-foreground/40 pb-2"
-          >
-            Your Bookmarks, <br />
-            <span className="text-primary opacity-90 inline-block align-top mt-1">Supercharged by AI</span>
-          </motion.h1>
-          <motion.p
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            transition={{ delay: 0.2, duration: 0.7 }}
-            className="text-muted-foreground text-lg md:text-xl max-w-2xl mx-auto font-medium leading-relaxed"
-          >
-            Stop losing links in the void. Upload your messy exports and let our semantic engine categorize, search, and recall the exact resource you need.
-          </motion.p>
-        </div>
-      </motion.div>
-
-      <AnimatePresence>
-        {error && (
-          <motion.div
-            initial={{ opacity: 0, height: 0 }}
-            animate={{ opacity: 1, height: 'auto' }}
-            exit={{ opacity: 0, height: 0 }}
-            className="w-full max-w-2xl mb-6 items-center"
-          >
-            <Alert variant="destructive" className="bg-destructive/10 border-destructive/20 text-destructive-foreground backdrop-blur-sm">
-              <AlertCircle className="h-4 w-4" />
-              <AlertTitle>Error processing file</AlertTitle>
-              <AlertDescription>{error}</AlertDescription>
-            </Alert>
-          </motion.div>
-        )}
-      </AnimatePresence>
-
-      <motion.div
-        initial={{ opacity: 0, y: 30 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ delay: 0.3, duration: 0.8, ease: "easeOut" }}
-        className="relative z-10 w-full max-w-2xl"
-      >
-        <FileUpload onFileUpload={handleFileUpload} isLoading={isLoading} />
-      </motion.div>
-
-    </main>
-  );
+  return <main className="welcome">
+    <header className="welcome-header"><div className="brand"><span className="brand-mark"><Bookmark size={18} fill="currentColor" /></span><span>bookmark<span className="brand-muted">/</span>ai</span></div><span className="header-note">A calmer place for your links</span></header>
+    <div className="welcome-grid">
+      <section className="welcome-copy"><div className="eyebrow"><span className="status-dot" /> YOUR PERSONAL LINK LIBRARY</div><h1>Make space for<br /><em>what matters.</em></h1><p>Your bookmarks have potential. Bring them together, find what you need, and take an organized library back to your browser.</p><div className="steps"><div><span>01</span><p><strong>Bring your links</strong><small>Import a browser bookmarks file</small></p></div><div><span>02</span><p><strong>Find your order</strong><small>Organize into useful collections</small></p></div><div><span>03</span><p><strong>Take them with you</strong><small>Export a browser-ready file</small></p></div></div></section>
+      <section className="import-panel"><div className="panel-top"><span>YOUR LIBRARY</span><span>01 / 03</span></div><div className="import-heading"><div className="import-icon"><FolderOpen size={23}/></div><h2>Start with your bookmarks</h2><p>Export your bookmarks from your browser, then add the HTML file here.</p></div>
+        {loading && bookmarkCount > 0 ? <ProcessingState kind="organize" count={bookmarkCount}/> : <label className={`dropzone ${dragging ? 'dragging' : ''} ${loading ? 'disabled' : ''}`} onDragOver={e => { e.preventDefault(); setDragging(true); }} onDragLeave={() => setDragging(false)} onDrop={e => { e.preventDefault(); setDragging(false); void upload(e.dataTransfer.files[0]); }}><FileUp size={24}/><strong>{loading ? 'Organizing your library…' : 'Drop your bookmarks file here'}</strong><span>{loading ? 'This may take a moment for larger libraries.' : 'or click to browse your files'}</span><small>HTML FILE · CHROME, FIREFOX, SAFARI & MORE</small><input type="file" accept=".html,.htm,text/html" disabled={loading} onChange={e => { void upload(e.target.files?.[0]); e.target.value = ''; }}/></label>}
+        {error && <p className="error-message" role="alert">{error}</p>}
+        <details className="export-help"><summary>How do I export my bookmarks? <ArrowRight size={15}/></summary><p>In Chrome or Brave, open Bookmark Manager and choose Export bookmarks from the menu. In Firefox, open Manage Bookmarks → Import and Backup → Export Bookmarks to HTML. In Safari, choose File → Export → Bookmarks.</p></details><div className="privacy-note"><Sparkles size={15}/><span>Bookmark titles and URLs are sent to an external AI service for organization.</span></div>
+      </section>
+    </div><footer className="welcome-footer"><span>COLLECT LESS NOISE. KEEP MORE GOOD.</span><span><Search size={13}/> MADE FOR FINDING THINGS AGAIN</span></footer>
+  </main>;
 }

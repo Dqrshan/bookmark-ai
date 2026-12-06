@@ -1,254 +1,113 @@
 "use client";
 
-import React, { useState, useMemo } from 'react';
-import { Search, Hash, ExternalLink, Sparkles, Loader2, X, Menu } from 'lucide-react';
-import { Input } from '@/components/ui/input';
-import { Button } from '@/components/ui/button';
-import { Badge } from '@/components/ui/badge';
-import { Card, CardDescription, CardHeader, CardTitle, CardFooter } from '@/components/ui/card';
+import { useMemo, useState } from 'react';
+import { Bookmark, Download, ExternalLink, Folder, LayoutGrid, Search, Sparkles, X, Plus, ArrowUpRight, Library, RotateCcw } from 'lucide-react';
 import { AIAnalysisResult, CategorizedBookmark } from '@/lib/aiService';
-import { ModeToggle } from '@/components/mode-toggle';
+import { bookmarksToHtml } from '@/lib/bookmarkExport';
+import { ProcessingState } from '@/components/ProcessingState';
 
-interface DashboardProps {
-    data: AIAnalysisResult;
+interface Props { data: AIAnalysisResult; onChange: (data: AIAnalysisResult) => void; onReset: () => void; storageError: string }
+
+function bookmarkHostname(value: string) {
+  try {
+    const url = new URL(value);
+    return url.protocol === 'https:' || url.protocol === 'http:' ? url.hostname : '';
+  } catch {
+    return '';
+  }
 }
 
-export function Dashboard({ data }: DashboardProps) {
-    const [searchQuery, setSearchQuery] = useState('');
-    const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
+function BookmarkIcon({ bookmark, colorIndex }: { bookmark: CategorizedBookmark; colorIndex: number }) {
+  const [status, setStatus] = useState<'pending' | 'loaded' | 'failed'>('pending');
+  const hostname = bookmarkHostname(bookmark.url);
+  const initial = (bookmark.title.trim() || hostname || 'L').slice(0, 1).toUpperCase();
 
-    // Mobile Menu State
-    const [isMenuOpen, setIsMenuOpen] = useState(false);
+  return (
+    <span className={`site-icon icon-${colorIndex}`} aria-hidden="true">
+      {status !== 'loaded' && initial}
+      {hostname && status !== 'failed' && (
+        // eslint-disable-next-line @next/next/no-img-element -- Favicons are already sized by the provider.
+        <img
+          src={`https://www.google.com/s2/favicons?domain=${encodeURIComponent(hostname)}&sz=32`}
+          alt=""
+          width={20}
+          height={20}
+          loading="lazy"
+          referrerPolicy="no-referrer"
+          className={status === 'loaded' ? undefined : 'site-icon-pending'}
+          onLoad={() => setStatus('loaded')}
+          onError={() => setStatus('failed')}
+        />
+      )}
+    </span>
+  );
+}
 
-    // AI Search State
-    const [aiQuery, setAiQuery] = useState('');
-    const [isAiSearching, setIsAiSearching] = useState(false);
-    const [aiResults, setAiResults] = useState<CategorizedBookmark[] | null>(null);
-
-    const handleAiSearch = async (e?: React.FormEvent) => {
-        if (e) e.preventDefault();
-        if (!aiQuery.trim()) return;
-
-        setIsAiSearching(true);
-        setAiResults(null);
-        try {
-            const res = await fetch('/api/ask', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ query: aiQuery, bookmarks: data.bookmarks }),
-            });
-
-            if (!res.ok) throw new Error('Search failed');
-            const { relevantBookmarks } = await res.json();
-            setAiResults(relevantBookmarks);
-        } catch (err) {
-            console.error(err);
-            alert("AI Search failed. Please try again.");
-        } finally {
-            setIsAiSearching(false);
-        }
-    };
-
-    const clearAiSearch = () => {
-        setAiQuery('');
-        setAiResults(null);
-    };
-
-    const displayedBookmarks = useMemo(() => {
-        if (aiResults) return aiResults;
-
-        return data.bookmarks.filter(b => {
-            const matchesSearch = b.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
-                b.url.toLowerCase().includes(searchQuery.toLowerCase());
-            const matchesCategory = selectedCategory ? b.category === selectedCategory : true;
-            return matchesSearch && matchesCategory;
-        });
-    }, [data.bookmarks, searchQuery, selectedCategory, aiResults]);
-
-    return (
-        <div className="flex h-screen w-full overflow-hidden bg-background relative">
-            {/* Background decorative blob */}
-            <div className="absolute top-0 right-0 w-[500px] h-[500px] bg-primary/5 blur-[120px] rounded-full pointer-events-none" />
-
-            {/* Mobile Overlay */}
-            {isMenuOpen && (
-                <div
-                    className="fixed inset-0 z-40 bg-background/80 backdrop-blur-md lg:hidden"
-                    onClick={() => setIsMenuOpen(false)}
-                />
-            )}
-
-            {/* Sidebar */}
-            <aside className={`fixed inset-y-0 left-0 z-50 w-72 transform border-r border-black/5 dark:border-white/5 bg-background/60 backdrop-blur-xl supports-backdrop-filter:bg-background/60 p-6 flex flex-col gap-6 overflow-y-auto transition-transform duration-300 ease-in-out lg:relative lg:translate-x-0 lg:w-72 lg:shrink-0 ${isMenuOpen ? 'translate-x-0 shadow-2xl' : '-translate-x-full'}`}>
-                <div>
-                    <h2 className="text-sm font-bold uppercase tracking-wider text-muted-foreground/70 mb-4 px-2">Categories</h2>
-                    <div className="space-y-1">
-                        <button
-                            onClick={() => { setSelectedCategory(null); clearAiSearch(); setIsMenuOpen(false); }}
-                            className={`w-full flex items-center gap-3 text-sm px-3 py-2.5 rounded-xl transition-all duration-200 ${!selectedCategory && !aiResults ? 'bg-primary/15 text-primary font-semibold shadow-[0_0_15px_rgba(var(--primary),0.1)]' : 'hover:bg-black/5 dark:hover:bg-white/5 text-muted-foreground hover:text-foreground'}`}
-                        >
-                            <Hash className="w-4 h-4 opacity-70" />
-                            All Bookmarks
-                        </button>
-                        {data.categories.map(cat => (
-                            <button
-                                key={cat}
-                                onClick={() => { setSelectedCategory(cat); clearAiSearch(); setIsMenuOpen(false); }}
-                                className={`w-full flex items-center justify-between text-sm px-3 py-2.5 rounded-xl transition-all duration-200 ${selectedCategory === cat && !aiResults ? 'bg-primary/15 text-primary font-semibold shadow-[0_0_15px_rgba(var(--primary),0.1)]' : 'hover:bg-black/5 dark:hover:bg-white/5 text-muted-foreground hover:text-foreground group'}`}
-                            >
-                                <span className="truncate flex-1 text-left">{cat}</span>
-                                <span className={`text-[10px] px-2 py-0.5 rounded-full font-medium ${selectedCategory === cat && !aiResults ? 'bg-primary/20 text-primary' : 'bg-muted/50 text-muted-foreground group-hover:bg-black/10 dark:group-hover:bg-white/10 group-hover:text-foreground/70'}`}>
-                                    {data.bookmarks.filter(b => b.category === cat).length}
-                                </span>
-                            </button>
-                        ))}
-                    </div>
-                </div>
-            </aside>
-
-            {/* Main Content */}
-            <main className="flex-1 flex flex-col min-w-0 bg-transparent h-screen relative z-10">
-
-                {/* Header - AI Search (Primary) */}
-                <header className="border-b border-black/5 dark:border-white/5 px-4 md:px-8 py-4 md:py-6 bg-background/40 backdrop-blur-2xl supports-backdrop-filter:bg-background/20 z-10 sticky top-0 flex flex-col gap-4 shadow-sm">
-
-                    <div className="flex items-center gap-3 w-full max-w-4xl mx-auto">
-                        <Button
-                            type="button"
-                            variant="ghost"
-                            size="icon"
-                            className="lg:hidden shrink-0 text-muted-foreground hover:bg-black/5 dark:hover:bg-white/5"
-                            onClick={() => setIsMenuOpen(true)}
-                        >
-                            <Menu className="w-5 h-5" />
-                        </Button>
-                        <form onSubmit={handleAiSearch} className="relative flex-1 group">
-                            <div className="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none">
-                                <Sparkles className="h-5 w-5 text-primary drop-shadow-[0_0_8px_rgba(var(--primary),0.5)]" />
-                            </div>
-                            <Input
-                                value={aiQuery}
-                                onChange={(e) => setAiQuery(e.target.value)}
-                                placeholder="Ask AI to find exactly what you need (e.g. '3d icons')..."
-                                className="pl-12 pr-24 md:pr-32 h-12 md:h-14 text-sm md:text-base rounded-2xl border-black/10 dark:border-white/10 shadow-inner focus-visible:ring-primary/30 focus-visible:border-primary/50 transition-all bg-black/5 hover:bg-black/10 dark:bg-black/20 dark:hover:bg-black/40 text-foreground placeholder:text-muted-foreground/50"
-                                disabled={isAiSearching}
-                            />
-                            <div className="absolute inset-y-1.5 right-1.5 flex items-center gap-1">
-                                {aiResults && (
-                                    <Button
-                                        type="button"
-                                        variant="ghost"
-                                        size="icon"
-                                        className="rounded-xl h-9 w-9 md:h-11 md:w-11 hidden md:flex text-muted-foreground hover:text-foreground hover:bg-black/5 dark:hover:bg-white/5 transition-colors"
-                                        onClick={clearAiSearch}
-                                    >
-                                        <X className="h-4 w-4" />
-                                    </Button>
-                                )}
-                                <Button
-                                    type="submit"
-                                    size="sm"
-                                    className="rounded-xl px-4 md:px-6 h-9 md:h-11 font-medium shadow-[0_0_15px_rgba(var(--primary),0.2)] hover:shadow-[0_0_20px_rgba(var(--primary),0.4)] transition-all bg-primary text-primary-foreground"
-                                    disabled={isAiSearching || !aiQuery.trim()}
-                                >
-                                    {isAiSearching ? <Loader2 className="h-4 w-4 animate-spin" /> : <span className="hidden md:inline font-semibold">Search</span>}
-                                    {!isAiSearching && <Sparkles className="md:hidden h-4 w-4" />}
-                                </Button>
-                            </div>
-                        </form>
-                    </div>
-
-                    {/* Secondary Filters */}
-                    <div className="flex items-center gap-4 text-sm text-muted-foreground pt-1 max-w-4xl mx-auto w-full px-1">
-                        <div className="relative w-full max-w-[200px] md:max-w-[280px]">
-                            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 opacity-40" />
-                            <Input
-                                placeholder="Filter by title or URL..."
-                                value={searchQuery}
-                                onChange={(e) => { setSearchQuery(e.target.value); clearAiSearch(); }}
-                                className="pl-9 h-9 text-xs rounded-xl bg-black/5 hover:bg-black/10 dark:bg-white/5 dark:hover:bg-white/10 border-black/10 dark:border-white/5 focus-visible:ring-primary/20 transition-colors"
-                            />
-                        </div>
-                        <span className="ml-auto opacity-70 whitespace-nowrap text-xs md:text-sm">
-                            {displayedBookmarks.length} result{displayedBookmarks.length !== 1 ? 's' : ''}
-                        </span>
-                        {aiResults && (
-                            <Button
-                                variant="ghost"
-                                size="sm"
-                                className="md:hidden h-8 px-2 text-xs"
-                                onClick={clearAiSearch}
-                            >
-                                Clear AI
-                            </Button>
-                        )}
-                        <ModeToggle />
-                    </div>
-                </header>
-
-                {/* Scrollable Content */}
-                <div className="flex-1 overflow-y-auto p-4 md:p-8 relative">
-                    <div className="max-w-6xl mx-auto space-y-6 pb-20">
-
-                        <section className="space-y-4">
-                            <div className="flex items-center justify-between">
-                                <h3 className="text-xl font-semibold tracking-tight flex items-center gap-2">
-                                    {aiResults ? (
-                                        <>
-                                            <Sparkles className="h-5 w-5 text-primary" />
-                                            AI Search Results
-                                        </>
-                                    ) : (
-                                        selectedCategory ? `${selectedCategory} Bookmarks` : 'All Bookmarks'
-                                    )}
-                                </h3>
-                            </div>
-
-                            {displayedBookmarks.length === 0 ? (
-                                <div className="text-center py-32 text-muted-foreground border rounded-2xl bg-muted/10 border-dashed flex flex-col items-center justify-center space-y-3">
-                                    <div className="p-4 bg-muted/30 rounded-full">
-                                        <Search className="h-8 w-8 opacity-40" />
-                                    </div>
-                                    <p>No bookmarks found matching your criteria.</p>
-                                </div>
-                            ) : (
-                                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
-                                    {displayedBookmarks.map((bookmark, idx) => (
-                                        <Card key={idx} className={`group flex flex-col h-full bg-card/40 backdrop-blur-md rounded-2xl border-black/5 dark:border-white/5 hover:border-primary/40 hover:bg-black/2 dark:hover:bg-white/2 hover:shadow-[0_8px_30px_rgb(0,0,0,0.12)] transition-all duration-300 overflow-hidden ${aiResults ? 'ring-1 ring-primary/20 shadow-[0_0_15px_rgba(var(--primary),0.05)]' : ''}`}>
-                                            <CardHeader className="p-5 pb-4">
-                                                <CardTitle className="text-sm font-semibold tracking-tight group-hover:text-primary transition-colors leading-snug flex items-start gap-3">
-                                                    <img
-                                                        src={`https://www.google.com/s2/favicons?domain=${encodeURIComponent(bookmark.url)}&sz=64`}
-                                                        alt="favicon"
-                                                        className="w-5 h-5 rounded-sm shrink-0 mt-0.5 bg-background p-0.5 ring-1 ring-black/10 dark:ring-white/10"
-                                                        onError={(e) => {
-                                                            (e.target as HTMLImageElement).style.opacity = '0.3';
-                                                        }}
-                                                    />
-                                                    <span className="line-clamp-2">{bookmark.title}</span>
-                                                </CardTitle>
-                                                <CardDescription className="flex items-center gap-2 mt-3">
-                                                    <Badge variant="secondary" className="text-[10px] h-5 px-2.5 font-medium bg-muted/50 text-muted-foreground/80 hover:bg-muted/80 transition-colors border-0">
-                                                        {bookmark.category}
-                                                    </Badge>
-                                                </CardDescription>
-                                            </CardHeader>
-                                            <div className="flex-1" />
-                                            <CardFooter className="p-3 bg-black/2 dark:bg-white/2 border-t border-black/5 dark:border-white/5 mt-auto group-hover:bg-primary/2 transition-colors">
-                                                <a href={bookmark.url} target="_blank" rel="noopener noreferrer" className="text-xs font-medium text-muted-foreground/70 hover:text-primary flex items-center gap-2 w-full truncate transition-colors px-2 py-1.5 rounded-lg hover:bg-black/5 dark:hover:bg-white/5">
-                                                    <ExternalLink className="w-3.5 h-3.5 shrink-0 opacity-50 group-hover:opacity-100 transition-opacity drop-shadow-sm" />
-                                                    <span className="truncate">{bookmark.url}</span>
-                                                </a>
-                                            </CardFooter>
-                                        </Card>
-                                    ))}
-                                </div>
-                            )}
-                        </section>
-
-                    </div>
-                </div>
-            </main>
-        </div>
-    );
+export function Dashboard({ data, onChange, onReset, storageError }: Props) {
+  const [page, setPage] = useState(1);
+  const [category, setCategory] = useState<string | null>(null);
+  const [query, setQuery] = useState('');
+  const [aiQuery, setAiQuery] = useState('');
+  const [resultsQuery, setResultsQuery] = useState('');
+  const [aiResults, setAiResults] = useState<CategorizedBookmark[] | null>(null);
+  const [searching, setSearching] = useState(false);
+  const [error, setError] = useState('');
+  const [newCollection, setNewCollection] = useState('');
+  const [creating, setCreating] = useState(false);
+  const categories = useMemo(() => Array.from(new Set([...(data.categories || []), ...data.bookmarks.map(b => b.category)])).filter(Boolean).sort((a,b) => a.localeCompare(b)), [data]);
+  const shown = useMemo(() => (aiResults ?? data.bookmarks).filter(b => (!category || b.category === category) && `${b.title} ${b.url}`.toLowerCase().includes(query.toLowerCase())), [aiResults, category, data.bookmarks, query]);
+  const pageSize = 10;
+  const totalPages = Math.max(1, Math.ceil(shown.length / pageSize));
+  const currentPage = Math.min(page, totalPages);
+  const pageBookmarks = shown.slice((currentPage - 1) * pageSize, currentPage * pageSize);
+  const counts = useMemo(() => data.bookmarks.reduce<Record<string, number>>((acc, b) => { acc[b.category] = (acc[b.category] || 0) + 1; return acc; }, {}), [data.bookmarks]);
+  const exportFile = () => {
+    const url = URL.createObjectURL(new Blob([bookmarksToHtml(data.bookmarks)], { type: 'text/html;charset=utf-8' }));
+    const link = document.createElement('a'); link.href = url; link.download = 'organized-bookmarks.html'; link.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+  const move = (bookmark: CategorizedBookmark, destination: string) => {
+    const index = data.bookmarks.indexOf(bookmark);
+    if (index < 0) return;
+    const bookmarks = data.bookmarks.map((b, i) => i === index ? { ...b, category: destination } : b);
+    onChange({ categories, bookmarks });
+    setAiResults(null); setPage(1);
+  };
+  const searchAI = async (e: React.FormEvent) => {
+    e.preventDefault(); if (!aiQuery.trim()) return;
+    setSearching(true); setError('');
+    try {
+      const res = await fetch('/api/ask', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ query: aiQuery, bookmarks: data.bookmarks }) });
+      const json = await res.json(); if (!res.ok) throw new Error(json.error || 'Search failed.');
+      // Resolve returned entries to library objects so collection editing remains available.
+      const remaining = [...data.bookmarks];
+      setAiResults(json.relevantBookmarks.map((match: CategorizedBookmark) => { const i = remaining.findIndex(b => b.url === match.url && b.title === match.title && b.category === match.category && b.addDate === match.addDate); return i < 0 ? match : remaining.splice(i, 1)[0]; }));
+      setResultsQuery(aiQuery.trim()); setCategory(null); setQuery(''); setPage(1);
+    } catch (err) { setError(err instanceof Error ? err.message : 'Search failed.'); }
+    finally { setSearching(false); }
+  };
+  const createCollection = (e: React.FormEvent) => {
+    e.preventDefault(); const name = newCollection.trim(); if (!name) return;
+    const existing = categories.find(c => c.toLowerCase() === name.toLowerCase());
+    if (!existing) onChange({ ...data, categories: [...categories, name] });
+    setPage(1); setCategory(existing || name); setNewCollection(''); setCreating(false); setAiResults(null);
+  };
+  return <div className="app-shell">
+    <aside className="sidebar"><div className="brand"><span className="brand-mark"><Bookmark size={18} fill="currentColor" /></span><span>bookmark<span className="brand-muted">/</span>ai</span></div><div className="sidebar-label">WORKSPACE <span>01</span></div><button className={`nav-item ${!category && !aiResults ? 'active' : ''}`} onClick={() => { setPage(1); setCategory(null); setAiResults(null); }}><LayoutGrid size={17}/> All bookmarks <span>{data.bookmarks.length}</span></button><div className="sidebar-label collections-label">COLLECTIONS <button aria-label="Create collection" onClick={() => setCreating(!creating)}><Plus size={16}/></button></div>
+      {creating && <form onSubmit={createCollection} className="new-collection"><input autoFocus aria-label="Collection name" placeholder="Collection name" value={newCollection} onChange={e => setNewCollection(e.target.value)}/><button type="submit">Add</button></form>}
+      <nav className="collection-nav" aria-label="Collections">{categories.map((c, i) => <button key={c} className={`nav-item ${category === c && !aiResults ? 'active' : ''}`} onClick={() => { setPage(1); setCategory(c); setAiResults(null); }}><span className={`folder-dot dot-${i % 5}`}/><span className="nav-name">{c}</span><span>{counts[c] || 0}</span></button>)}</nav>
+      <div className="sidebar-bottom"><div className="sidebar-callout"><div className="callout-icon"><Download size={17}/></div><strong>Your links, your way.</strong><p>Take your organized collections back to your browser.</p><button onClick={exportFile}>Export bookmarks <ArrowUpRight size={14}/></button></div><button className="reset-button" onClick={() => { if (window.confirm('Start over? Export your bookmarks first if you want to keep this library.')) onReset(); }}><RotateCcw size={14}/> Import a different file</button></div>
+    </aside>
+    <main className="workspace"><header className="workspace-header"><div className="breadcrumb">Workspace <span>/</span> <strong>{category || 'All bookmarks'}</strong></div><button className="export-button" onClick={exportFile}><Download size={16}/> <span>Export bookmarks</span></button></header>
+      <div className="workspace-content"><div className="mobile-brand brand"><span className="brand-mark"><Bookmark size={16} fill="currentColor"/></span> bookmark<span className="brand-muted">/</span>ai</div><div className="page-intro"><div><div className="eyebrow"><span className="status-dot"/> YOUR LIBRARY</div><h1>Good to have you back<span>.</span></h1><p>A little more order for everything you want to remember.</p></div><div className="library-stamp"><Library size={19}/><span>YOUR SPACE<br/><strong>TO THINK CLEARLY</strong></span></div></div>
+      <div className="stats"><div><span>ALL BOOKMARKS</span><strong>{data.bookmarks.length.toLocaleString()}</strong><small>Links in your library</small></div><div><span>COLLECTIONS</span><strong>{categories.length.toString().padStart(2,'0')}</strong><small>Spaces for your ideas</small></div><div className="stat-note"><span>YOUR LIBRARY, ORGANIZED</span><p>Less time searching.<br/><em>More time doing.</em></p><ArrowUpRight size={20}/></div></div>
+      <form className="ai-search" onSubmit={searchAI}><div className="ai-icon"><Sparkles size={19}/></div><div className="ai-search-copy"><strong>Find something specific</strong><span>Describe what you’re looking for in your own words.</span></div><input aria-label="Ask AI to find bookmarks" placeholder="e.g. tools for building a website" disabled={searching} value={aiQuery} onChange={e => setAiQuery(e.target.value)}/><button disabled={searching || !aiQuery.trim()}>{searching ? 'Searching…' : 'Ask AI'} <ArrowUpRight size={15}/></button></form>
+      {searching && <ProcessingState kind="search" count={data.bookmarks.length}/>}
+      {(error || storageError) && <p className="error-message" role="alert">{error || storageError}</p>}
+      <section className="library-section"><div className="section-heading"><div><div className="eyebrow">THE COLLECTION</div><h2>{aiResults ? 'Search results' : category || 'All bookmarks'} <span>{shown.length}</span></h2></div><div className="filter-wrap"><Search size={16}/><input aria-label="Filter bookmarks" placeholder="Filter by title or URL" value={query} onChange={e => { setQuery(e.target.value); setPage(1); }}/></div></div>
+      <div className="mobile-actions"><button onClick={() => setCreating(!creating)}><Plus size={14}/> New collection</button><button onClick={() => { if (window.confirm('Start over? Export your bookmarks first if you want to keep this library.')) onReset(); }}><RotateCcw size={14}/> Import another file</button></div>{creating && <form onSubmit={createCollection} className="new-collection mobile-create"><input aria-label="New collection name" placeholder="Collection name" value={newCollection} onChange={e => setNewCollection(e.target.value)}/><button type="submit">Add</button></form>}<div className="mobile-collections"><button className={!category ? 'selected' : ''} onClick={() => {setPage(1); setCategory(null); setAiResults(null);}}>All</button>{categories.map(c => <button key={c} className={category === c ? 'selected' : ''} onClick={() => {setPage(1); setCategory(c); setAiResults(null);}}>{c}</button>)}</div>
+      {aiResults && <div className="results-note">AI results for “{resultsQuery}” <button onClick={() => { setAiResults(null); setPage(1); }}><X size={14}/> Clear</button></div>}
+      <div className="list-header"><span>BOOKMARK</span><span>COLLECTION</span><span>OPEN</span></div>{shown.length === 0 ? <div className="empty-state"><Folder size={24}/><strong>Nothing here yet.</strong><p>{category && !query ? 'Move a bookmark into this collection to get started.' : 'Try another search or choose a different collection.'}</p></div> : <div className="bookmark-list">{pageBookmarks.map((b, i) => <div className="bookmark-row" key={`${b.url}-${i}`}><div className="bookmark-main"><BookmarkIcon bookmark={b} colorIndex={i % 5}/><div><a href={b.url} target="_blank" rel="noopener noreferrer">{b.title || 'Untitled'}</a><span>{b.url}</span></div></div><label className="category-select"><span className="sr-only">Move {b.title} to collection</span><select value={b.category} onChange={e => move(b, e.target.value)}>{categories.map(c => <option key={c} value={c}>{c}</option>)}</select></label><a className="open-link" href={b.url} target="_blank" rel="noopener noreferrer" aria-label={`Open ${b.title}`}><ExternalLink size={16}/></a></div>)}</div>}
+      {shown.length > 0 && <nav className="pagination" aria-label="Bookmark pages"><span>Showing {(currentPage - 1) * pageSize + 1}–{Math.min(currentPage * pageSize, shown.length)} of {shown.length}</span><div><button type="button" onClick={() => setPage(currentPage - 1)} disabled={currentPage === 1}>Previous</button><span aria-live="polite">Page {currentPage} of {totalPages}</span><button type="button" onClick={() => setPage(currentPage + 1)} disabled={currentPage === totalPages}>Next</button></div></nav>}
+      </section><div className="workspace-footer"><span>YOUR IDEAS DESERVE A PLACE.</span><span>BOOKMARK / AI</span></div></div>
+    </main></div>;
 }
